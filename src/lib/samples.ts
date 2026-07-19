@@ -1,7 +1,7 @@
 import type { Workflow, WorkflowStatus } from "../types";
 import { generatePlan } from "./generator";
 import { TEMPLATES } from "./templates";
-import { getWorkflows, replaceAll } from "./store";
+import { importWorkflows } from "./store";
 
 const SAMPLE_SPECS: { templateId: string; client: string; status: WorkflowStatus; daysAgo: number }[] = [
   { templateId: "missed-call-textback", client: "Summit Plumbing Co.", status: "active", daysAgo: 42 },
@@ -11,7 +11,7 @@ const SAMPLE_SPECS: { templateId: string; client: string; status: WorkflowStatus
   { templateId: "kpi-reporting", client: "Summit Plumbing Co.", status: "draft", daysAgo: 2 },
 ];
 
-export function seedSampleWorkflows() {
+export function seedSampleWorkflows(): Promise<void> {
   const samples: Workflow[] = SAMPLE_SPECS.flatMap((spec) => {
     const template = TEMPLATES.find((t) => t.id === spec.templateId);
     if (!template) return [];
@@ -34,5 +34,5 @@ export function seedSampleWorkflows() {
       } satisfies Workflow,
     ];
   });
-  replaceAll([...samples, ...getWorkflows()]);
+  return importWorkflows(samples);
 }

@@ -14,12 +14,24 @@ FlowNet Workflow Builder helps consultants and businesses **map, evaluate, price
 
 ```bash
 npm install
-npm run dev        # development server
-npm run build      # type-check + production build to dist/
-npm run preview    # serve the production build
+npm run dev        # API server (:3001) + Vite dev server (:5173) together
+npm run build      # type-check client + server, production build to dist/
+npm start          # production: Express serves the API and the built SPA on :3001
 ```
 
-Built with React 18 + TypeScript + Vite + Tailwind CSS 4. All data is stored in the browser's `localStorage` (Phase 1 is a single-user internal consulting tool — no backend required).
+Built with React 18 + TypeScript + Vite + Tailwind CSS 4 on the frontend, and Express + Drizzle ORM + Postgres on the backend.
+
+## Database (Neon)
+
+Workflows are stored in Postgres via [Neon](https://neon.tech):
+
+1. Create a Neon project and copy the connection string (Neon console → **Connect**).
+2. `cp .env.example .env` and paste it as `DATABASE_URL`.
+3. Start the app — the server creates the `workflows` table and indexes automatically on first start (no migration step needed).
+
+**No `DATABASE_URL`?** The server falls back to an embedded local Postgres ([PGlite](https://pglite.dev)) stored in `.data/` — zero-setup development with the exact same SQL, schema, and code path. Set `DATABASE_URL` whenever you're ready to point at Neon.
+
+The schema (`server/schema.ts`) keeps the full workflow document in a `jsonb` column and denormalizes the filterable/aggregatable fields (client, department, industry, type, status, platform, complexity, hours saved, monthly value) into indexed scalar columns — ready for the FlowNet Analytics Dashboard to query with plain SQL later. The API surface is small: `GET /api/workflows`, `PUT /api/workflows/:id` (upsert), `DELETE /api/workflows/:id`, `GET /api/health`.
 
 ## MVP pages
 
@@ -52,7 +64,7 @@ Every workflow also gets a standard **run-logging step** so the future FlowNet A
 
 ## Data model
 
-`Workflow = intake + generated plan + status + notes + version history` — see `src/types.ts`. Statuses: `draft → approved → active → archived`. Version history records generation, regeneration, and status changes.
+`Workflow = intake + generated plan + status + notes + version history` — see `src/types.ts`. Statuses: `draft → approved → active → archived`. Version history records generation, regeneration, and status changes. The frontend keeps an optimistic in-memory cache (`src/lib/store.ts`) synced to the API.
 
 ## Product phases
 

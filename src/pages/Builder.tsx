@@ -125,14 +125,21 @@ export default function Builder() {
     setStep((s) => Math.max(s - 1, 0));
   };
 
-  const generate = () => {
+  const [saving, setSaving] = useState(false);
+  const generate = async () => {
     const problem = stepValid();
     if (problem) {
       setError(problem);
       return;
     }
-    const wf = createWorkflow(intake);
-    navigate(`/workflow/${wf.id}`);
+    setSaving(true);
+    try {
+      const wf = await createWorkflow(intake);
+      navigate(`/workflow/${wf.id}`);
+    } catch {
+      setError("Could not save the workflow — is the API server running?");
+      setSaving(false);
+    }
   };
 
   return (
@@ -438,9 +445,10 @@ export default function Builder() {
           ) : (
             <button
               onClick={generate}
-              className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+              disabled={saving}
+              className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
             >
-              ⚡ Generate Workflow
+              {saving ? "Saving…" : "⚡ Generate Workflow"}
             </button>
           )}
         </div>

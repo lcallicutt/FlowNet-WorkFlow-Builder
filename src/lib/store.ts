@@ -2,37 +2,49 @@ import { useSyncExternalStore } from "react";
 import type { Workflow, WorkflowIntake, WorkflowStatus } from "../types";
 import { generatePlan } from "./generator";
 
-const STORAGE_KEY = "flownet.workflows.v1";
-
-let cache: Workflow[] | null = null;
+let cache: Workflow[] = [];
+let loaded = false;
+let loadPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
 
-function load(): Workflow[] {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    cache = raw ? (JSON.parse(raw) as Workflow[]) : [];
-  } catch {
-    cache = [];
-  }
-  return cache;
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path} failed (${res.status})`);
+  return res.status === 204 ? (undefined as T) : res.json();
 }
 
-function persist(next: Workflow[]) {
-  cache = next;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  listeners.forEach((l) => l());
+function ensureLoaded(): Promise<void> {
+  loadPromise ??= api<Workflow[]>("/api/workflows")
+    .then((rows) => {
+      cache = rows;
+    })
+    .catch((e) => {
+      console.error("Failed to load workflows from the API", e);
+    })
+    .finally(() => {
+      loaded = true;
+      notify();
+    });
+  return loadPromise;
+}
+
+function persist(wf: Workflow): Promise<Workflow> {
+  return api<Workflow>(`/api/workflows/${wf.id}`, { method: "PUT", body: JSON.stringify(wf) });
 }
 
 export function getWorkflows(): Workflow[] {
-  return load();
+  return cache;
 }
 
 export function getWorkflow(id: string): Workflow | undefined {
-  return load().find((w) => w.id === id);
+  return cache.find((w) => w.id === id);
 }
 
-export function createWorkflow(intake: WorkflowIntake): Workflow {
+export async function createWorkflow(intake: WorkflowIntake): Promise<Workflow> {
   const now = new Date().toISOString();
   const wf: Workflow = {
     id: crypto.randomUUID(),
@@ -44,28 +56,30 @@ export function createWorkflow(intake: WorkflowIntake): Workflow {
     notes: "",
     versions: [{ version: 1, date: now, note: "Initial workflow generated" }],
   };
-  persist([wf, ...load()]);
+  await persist(wf);
+  cache = [wf, ...cache];
+  notify();
   return wf;
 }
 
 export function updateWorkflow(id: string, patch: Partial<Workflow>, versionNote?: string): Workflow | undefined {
   let updated: Workflow | undefined;
-  const next = load().map((w) => {
+  cache = cache.map((w) => {
     if (w.id !== id) return w;
     updated = {
       ...w,
       ...patch,
       updatedAt: new Date().toISOString(),
       versions: versionNote
-        ? [
-            ...w.versions,
-            { version: w.versions.length + 1, date: new Date().toISOString(), note: versionNote },
-          ]
+        ? [...w.versions, { version: w.versions.length + 1, date: new Date().toISOString(), note: versionNote }]
         : w.versions,
     };
     return updated;
   });
-  persist(next);
+  notify();
+  if (updated) {
+    persist(updated).catch((e) => console.error("Failed to save workflow", e));
+  }
   return updated;
 }
 
@@ -78,19 +92,35 @@ export function setWorkflowStatus(id: string, status: WorkflowStatus): Workflow 
 }
 
 export function deleteWorkflow(id: string) {
-  persist(load().filter((w) => w.id !== id));
+  cache = cache.filter((w) => w.id !== id);
+  notify();
+  api(`/api/workflows/${id}`, { method: "DELETE" }).catch((e) => console.error("Failed to delete workflow", e));
 }
 
-export function replaceAll(workflows: Workflow[]) {
-  persist(workflows);
+export async function importWorkflows(workflows: Workflow[]): Promise<void> {
+  await Promise.all(workflows.map(persist));
+  cache = [...workflows, ...cache];
+  notify();
 }
 
 export function useWorkflows(): Workflow[] {
   return useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
+      void ensureLoaded();
       return () => listeners.delete(cb);
     },
-    () => load(),
+    () => cache,
+  );
+}
+
+export function useWorkflowsLoaded(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      void ensureLoaded();
+      return () => listeners.delete(cb);
+    },
+    () => loaded,
   );
 }

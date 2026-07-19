@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
-import { useWorkflows } from "../lib/store";
+import { useWorkflows, useWorkflowsLoaded } from "../lib/store";
 import { seedSampleWorkflows } from "../lib/samples";
 import { money, Section, StatCard, StatusBadge } from "../components/ui";
 import { WORKFLOW_STATUSES, type WorkflowStatus } from "../types";
 
 export default function Dashboard() {
   const workflows = useWorkflows();
+  const loaded = useWorkflowsLoaded();
 
   const byStatus = (s: WorkflowStatus) => workflows.filter((w) => w.status === s);
   const countable = workflows.filter((w) => w.status !== "archived");
@@ -42,7 +43,11 @@ export default function Dashboard() {
         <StatCard label="Est. Client Value" value={money(clientValue)} sub="per month, all non-archived" />
       </div>
 
-      {workflows.length === 0 ? (
+      {!loaded && workflows.length === 0 ? (
+        <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Loading workflows…
+        </p>
+      ) : workflows.length === 0 ? (
         <Section title="Get started">
           <p className="text-sm text-slate-600">
             No workflows yet. Build one from scratch, start from a template, or load sample data to
